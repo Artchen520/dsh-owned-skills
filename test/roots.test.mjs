@@ -1,14 +1,14 @@
 // Round-trip tests for the managed-root logic, on throwaway fixtures.
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
 
 import {
-  DISABLED_SUFFIX, LEGACY_TRASH_DIR_NAMES, SKILL_FILE, TRASH_DIR_NAME, isInside,
-  listSkills, managedRoots, moveToTrash, purgeTrash, restoreFromTrash, setDisabled,
-  sweepTrash,
+  DISABLED_SUFFIX, INVOCATION_MODES, LEGACY_TRASH_DIR_NAMES, SKILL_FILE, TRASH_DIR_NAME,
+  isInside, listSkills, managedRoots, modeOf, moveToTrash, purgeTrash, readSkillDocument,
+  restoreFromTrash, rewriteFrontmatter, setDisabled, setInvocation, sweepTrash,
 } from '../lib/roots.js'
 
 /** Build an isolated workspace plus an isolated DSH home. */
@@ -264,4 +264,270 @@ test('purging a trashed link removes only the link, never the target', () => {
     rmSync(outside, { recursive: true, force: true })
     f.dispose()
   }
+})
+
+test('the detail document drops the frontmatter it would otherwise repeat', () => {
+  const f = fixture()
+  try {
+    const doc = readSkillDocument(f.skillDir, f.roots)
+    assert.equal(doc.file, SKILL_FILE)
+    // The pane prints name and description as its own heading, so the raw YAML
+    // block would show both again — once as unformatted text.
+    assert.ok(!doc.body.includes('name: demo'))
+    assert.ok(!doc.body.trimStart().startsWith('---'))
+    assert.ok(doc.body.includes('body'))
+    assert.equal(doc.truncated, false)
+    // Bytes count the whole file, which is what the pane reports as its size.
+    assert.ok(doc.bytes > doc.body.length)
+  } finally {
+    f.dispose()
+  }
+})
+
+test('the detail document still resolves for a disabled skill', () => {
+  const f = fixture()
+  try {
+    setDisabled(f.skillDir, true, f.roots)
+    const doc = readSkillDocument(f.skillDir, f.roots)
+    // The `.disabled` suffix is the visible evidence of what the toggle did, so
+    // the pane names the file it read rather than always claiming SKILL.md.
+    assert.equal(doc.file, SKILL_FILE + DISABLED_SUFFIX)
+    assert.ok(doc.body.includes('body'))
+  } finally {
+    f.dispose()
+  }
+})
+
+test('the detail document refuses a directory outside the managed roots', () => {
+  const f = fixture()
+  const outside = mkdtempSync(join(tmpdir(), 'owned-skills-outside-'))
+  try {
+    writeFileSync(join(outside, SKILL_FILE), '---\nname: x\n---\n\nsecret\n')
+    // Reading outside the roots would turn this route into a file browser.
+    assert.throws(() => readSkillDocument(outside, f.roots), (error) => error.code === 'protected-path')
+  } finally {
+    rmSync(outside, { recursive: true, force: true })
+    f.dispose()
+  }
+})
+
+test('the detail document reports a directory with no SKILL.md', () => {
+  const f = fixture()
+  try {
+    const empty = join(f.workspace, '.dsh', 'skills', 'empty')
+    mkdirSync(empty, { recursive: true })
+    assert.throws(() => readSkillDocument(empty, f.roots), (error) => error.code === 'skill-not-found')
+  } finally {
+    f.dispose()
+  }
+})
+
+// ---------------------------------------------------------------- 调用方式
+
+/** Read the skill file the fixture wrote, whatever state it is in. */
+function frontmatterOf(dir) {
+  for (const name of [SKILL_FILE, SKILL_FILE + DISABLED_SUFFIX]) {
+    const path = join(dir, name)
+    if (existsSync(path)) return readFileSync(path, 'utf8')
+  }
+  throw new Error('no skill file in ' + dir)
+}
+
+test('the four modes are the only accepted values', () => {
+  assert.deepEqual(INVOCATION_MODES, ['off', 'manual', 'auto', 'both'])
+})
+
+test('modeOf projects the two DSH keys onto one mode', () => {
+  assert.equal(modeOf(true, true, true), 'off', 'archived wins over any policy')
+  assert.equal(modeOf(false, true, true), 'both')
+  assert.equal(modeOf(false, true, false), 'auto')
+  assert.equal(modeOf(false, false, true), 'manual')
+  // Neither key allows it: the skill is unreachable, reported as manual because
+  // that is the key actually set.
+  assert.equal(modeOf(false, false, false), 'manual')
+})
+
+test('manual mode disables model invocation and keeps the / menu', () => {
+  const f = fixture()
+  try {
+    setInvocation(f.skillDir, 'manual', f.roots)
+    const text = frontmatterOf(f.skillDir)
+    assert.match(text, /^disable-model-invocation: true$/mu)
+    assert.match(text, /^user-invocable: true$/mu)
+    assert.equal(listSkills([f.workspace], { home: f.home })[0].mode, 'manual')
+  } finally {
+    f.dispose()
+  }
+})
+
+test('auto mode enables the model and removes the / menu entry', () => {
+  const f = fixture()
+  try {
+    setInvocation(f.skillDir, 'auto', f.roots)
+    const text = frontmatterOf(f.skillDir)
+    assert.match(text, /^disable-model-invocation: false$/mu)
+    assert.match(text, /^user-invocable: false$/mu)
+    assert.equal(listSkills([f.workspace], { home: f.home })[0].mode, 'auto')
+  } finally {
+    f.dispose()
+  }
+})
+
+test('both mode allows the model and the / menu', () => {
+  const f = fixture()
+  try {
+    setInvocation(f.skillDir, 'both', f.roots)
+    const text = frontmatterOf(f.skillDir)
+    assert.match(text, /^disable-model-invocation: false$/mu)
+    assert.match(text, /^user-invocable: true$/mu)
+    assert.equal(listSkills([f.workspace], { home: f.home })[0].mode, 'both')
+  } finally {
+    f.dispose()
+  }
+})
+
+test('off archives the file and the mode survives the round trip', () => {
+  const f = fixture()
+  try {
+    setInvocation(f.skillDir, 'manual', f.roots)
+    const result = setInvocation(f.skillDir, 'off', f.roots)
+    assert.equal(result.disabled, true)
+    assert.ok(existsSync(join(f.skillDir, SKILL_FILE + DISABLED_SUFFIX)))
+    assert.ok(!existsSync(join(f.skillDir, SKILL_FILE)))
+
+    // The archived file keeps its keys, so the pane can show what it will come
+    // back as, and re-enabling restores the policy rather than a default.
+    const archived = listSkills([f.workspace], { home: f.home })[0]
+    assert.equal(archived.mode, 'off')
+
+    setInvocation(f.skillDir, 'manual', f.roots)
+    assert.equal(listSkills([f.workspace], { home: f.home })[0].mode, 'manual')
+  } finally {
+    f.dispose()
+  }
+})
+
+test('a write that changes a mode also promotes a disabled skill', () => {
+  const f = fixture()
+  try {
+    setDisabled(f.skillDir, true, f.roots)
+    assert.equal(listSkills([f.workspace], { home: f.home })[0].mode, 'off')
+
+    // Choosing an invocation mode implies wanting the skill available; leaving
+    // it archived would make the choice look like it did nothing.
+    const result = setInvocation(f.skillDir, 'both', f.roots)
+    assert.equal(result.disabled, false)
+    assert.ok(existsSync(join(f.skillDir, SKILL_FILE)))
+    assert.equal(listSkills([f.workspace], { home: f.home })[0].mode, 'both')
+  } finally {
+    f.dispose()
+  }
+})
+
+test('turning a skill off twice is not an error', () => {
+  const f = fixture()
+  try {
+    setInvocation(f.skillDir, 'off', f.roots)
+    const again = setInvocation(f.skillDir, 'off', f.roots)
+    // The UI's select can fire the same value on a re-render; a repeat must not
+    // surface a failure the user cannot act on.
+    assert.equal(again.changed, false)
+    assert.equal(again.disabled, true)
+  } finally {
+    f.dispose()
+  }
+})
+
+test('an unknown mode is refused before touching the file', () => {
+  const f = fixture()
+  try {
+    const before = frontmatterOf(f.skillDir)
+    assert.throws(() => setInvocation(f.skillDir, 'sometimes', f.roots),
+      (error) => error.code === 'bad-mode')
+    assert.equal(frontmatterOf(f.skillDir), before, 'the file is untouched')
+  } finally {
+    f.dispose()
+  }
+})
+
+test('a mode change outside the managed roots is refused', () => {
+  const f = fixture()
+  const outside = mkdtempSync(join(tmpdir(), 'owned-skills-outside-'))
+  try {
+    writeFileSync(join(outside, SKILL_FILE), '---\nname: x\n---\nbody\n')
+    assert.throws(() => setInvocation(outside, 'manual', f.roots),
+      (error) => error.code === 'protected-path')
+  } finally {
+    rmSync(outside, { recursive: true, force: true })
+    f.dispose()
+  }
+})
+
+test('a linked skill refuses a mode change', () => {
+  const f = fixture()
+  const outside = mkdtempSync(join(tmpdir(), 'owned-skills-outside-'))
+  try {
+    writeFileSync(join(outside, SKILL_FILE), '---\nname: linked\n---\nbody\n')
+    const link = join(f.workspace, '.dsh', 'skills', 'linked')
+    symlinkSync(outside, link, 'junction')
+    // Rewriting the target's frontmatter would edit the installing tool's copy.
+    assert.throws(() => setInvocation(link, 'manual', f.roots),
+      (error) => error.code === 'linked-skill')
+    assert.ok(readFileSync(join(outside, SKILL_FILE), 'utf8').includes('name: linked'))
+  } finally {
+    rmSync(outside, { recursive: true, force: true })
+    f.dispose()
+  }
+})
+
+test('the legacy camelCase keys are replaced, not left beside the new ones', () => {
+  // DSH's own parser throws on these names, so a file carrying one is broken
+  // until a write replaces it.
+  const f = fixture()
+  try {
+    writeFileSync(join(f.skillDir, SKILL_FILE),
+      '---\nname: demo\ndescription: fixture\ndisableModelInvocation: true\nuserInvocable: false\n---\n\nbody\n')
+    setInvocation(f.skillDir, 'both', f.roots)
+    const text = frontmatterOf(f.skillDir)
+    assert.ok(!text.includes('disableModelInvocation'), 'legacy key removed')
+    assert.ok(!text.includes('userInvocable'), 'legacy key removed')
+    assert.match(text, /^disable-model-invocation: false$/mu)
+    assert.match(text, /^user-invocable: true$/mu)
+  } finally {
+    f.dispose()
+  }
+})
+
+test('a mode write leaves every other frontmatter key alone', () => {
+  const f = fixture()
+  try {
+    writeFileSync(join(f.skillDir, SKILL_FILE),
+      '---\nname: demo\ndescription: >-\n  a folded\n  description\nmetadata:\n  version: "1.0"\n  owner: local\n---\n\nbody\n')
+    setInvocation(f.skillDir, 'manual', f.roots)
+    const text = frontmatterOf(f.skillDir)
+    // Reflowing someone else's YAML would be an unasked-for edit to their file.
+    assert.ok(text.includes('  a folded\n  description'), 'the folded scalar survives')
+    assert.ok(text.includes('metadata:\n  version: "1.0"\n  owner: local'), 'nested keys survive')
+    assert.ok(text.includes('name: demo'))
+    assert.match(text, /^disable-model-invocation: true$/mu)
+  } finally {
+    f.dispose()
+  }
+})
+
+test('rewriteFrontmatter adds keys a document did not declare', () => {
+  const out = rewriteFrontmatter('---\nname: x\n---\nbody\n', [['user-invocable', 'false']])
+  assert.match(out, /^user-invocable: false$/mu)
+  assert.ok(out.endsWith('body\n'))
+})
+
+test('rewriteFrontmatter refuses a document with no frontmatter', () => {
+  assert.throws(() => rewriteFrontmatter('just text\n', [['user-invocable', 'true']]),
+    (error) => error.code === 'no-frontmatter')
+})
+
+test('rewriteFrontmatter keeps CRLF line endings', () => {
+  const out = rewriteFrontmatter('---\r\nname: x\r\n---\r\nbody\r\n', [['user-invocable', 'true']])
+  assert.ok(out.includes('\r\n'), 'the file keeps its own line endings')
+  assert.ok(!/[^\r]\n/u.test(out.slice(0, out.indexOf('body'))), 'no bare LF creeps in')
 })
