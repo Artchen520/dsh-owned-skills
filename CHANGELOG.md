@@ -9,6 +9,27 @@
 
 暂无。
 
+## [2.0.1] - 2026-12-13
+
+### 安全
+
+- **HTTP 路由接入 DSH 宿主准入层。** 每个路由在进入处理器前先调用
+  `ctx.connection.requestRejection(request)`，只有携带存活认证 Peer 的请求才被放行；
+  宿主返回 401 / 403 时原样回给调用方。此前只校验对端地址是不是回环 —— 那只能证明
+  请求来自本机，不能证明是谁发的：浏览器里任何网页都能访问 `127.0.0.1`，而
+  `text/plain` 的 POST 属于 CORS 简单请求、不触发预检，于是 `readJson` 照样读得到
+  body，禁用与删除会被静默执行。
+- **fail-closed：** 宿主没有 `connection` 服务（或该服务没有 `requestRejection`）时，
+  所有路由一律 403，而不是退回按地址放行。回环校验保留为纵深防御的第二道。
+- `connection` 不写进 `inject`：本版 cordis 只认数组形式，`{ required, optional }`
+  这种对象写法不报错但**不会加载插件**（实测 `apply` 不执行）；因此改为在处理请求时用
+  `ctx.get('connection')` 读取。这样缺少该服务的宿主仍能加载插件，只是路由全部拒绝。
+
+### 新增
+
+- `admissionRejection(ctx, req)` 导出，便于单独测试准入判定；配套 8 条测试覆盖
+  放行、401/403 透传、服务缺失、方法缺失、抛异常与无 headers 的分支。
+
 ## [2.0.0] - 2026-12-12
 
 ### 变更（破坏性）
@@ -95,6 +116,7 @@ dsh plugin --profile web add dsh-owned-skills
   （改名实现禁用、回收站实现删除），两者在 DSH 插件生态里都是通用做法。
   完整归属说明见 [LICENSE](LICENSE)。
 
-[Unreleased]: https://github.com/Artchen520/dsh-owned-skills/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/Artchen520/dsh-owned-skills/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.0.1
 [2.0.0]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.0.0
 [1.0.0]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v1.0.0

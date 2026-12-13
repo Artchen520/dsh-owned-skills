@@ -1,6 +1,6 @@
 {
   "name": "dsh-owned-skills",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Manage the skills DeepSeek Harness itself owns: browse, disable (archive), and delete user-level and project-level skills from a settings page.",
   "license": "MIT",
   "repository": {
@@ -45,7 +45,7 @@
   },
   "scripts": {
     "check": "node --check lib/index.js && node --check lib/roots.js && node --check lib/client.js",
-    "test": "node test/roots.test.mjs"
+    "test": "node test/roots.test.mjs && node test/admission.test.mjs"
   },
   "dsh": {
     "bundle": {
