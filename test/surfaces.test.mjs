@@ -520,3 +520,98 @@ test('both seats mark their root for the container query', async () => {
   assert.ok(panelClasses.some((name) => name.includes('skh-root-panel')),
     'the panel variant fills the main column height')
 })
+
+
+/* ------------------------------------------------------------------ *
+ * Moving and copying: the view side
+ * ------------------------------------------------------------------ */
+
+test('the list filters by scope without another request', async () => {
+  const source = await readFile(CLIENT_PATH, 'utf8')
+  // The host already sends every root; narrowing must be view state, because a
+  // request-level filter would hide skills the host still considers present.
+  const filter = source.slice(source.indexOf('const inScope ='), source.indexOf('const visible ='))
+  assert.ok(/scopeFilter === 'all'/u.test(filter), 'the default shows everything')
+  assert.ok(/skill\.root === scopeFilter/u.test(filter), 'a project is matched by its root')
+  assert.ok(!/call\(/u.test(filter), 'the filter never calls the host')
+})
+
+test('the scope filter offers global and every registered project', async () => {
+  const source = await readFile(CLIENT_PATH, 'utf8')
+  const start = source.indexOf("className: 'skh-scope-filter'")
+  assert.ok(start >= 0, 'the filter control exists')
+  const block = source.slice(start, source.indexOf('t(\'refresh\')', start))
+  assert.ok(/value: 'all'/u.test(block), 'an all-scopes option')
+  assert.ok(/value: 'user'/u.test(block), 'a global-only option')
+  assert.ok(/root\.scope === 'project'/u.test(block), 'one option per project root')
+})
+
+test('the search box and the scope filter sit on separate rows', async () => {
+  // Three controls in one 300px row squeezed the input to a few dozen pixels
+  // and left the search glyph touching the dropdown.
+  const source = await readFile(CLIENT_PATH, 'utf8')
+  const head = source.slice(source.indexOf("h('div', { className: 'skh-list-head' }"))
+  const row = head.slice(0, head.indexOf("className: 'skh-scope-filter'"))
+
+  assert.ok(/className: 'skh-list-row'/u.test(row), 'the search box owns its own row')
+  assert.ok(/className: 'skh-search-wrap'/u.test(row), 'the search box lives in that row')
+  assert.ok(/t\('refresh'\)/u.test(row), 'refresh shares the row with the search box')
+
+  const cssStart = source.indexOf('.skh-list-head {')
+  const css = source.slice(cssStart, source.indexOf('}', cssStart))
+  assert.ok(/flex-direction:\s*column/u.test(css), 'the head stacks its rows')
+
+  const filterCssStart = source.indexOf('.skh-scope-filter {')
+  const filterCss = source.slice(filterCssStart, source.indexOf('}', filterCssStart))
+  assert.ok(/width:\s*100%/u.test(filterCss), 'the filter fills the row it sits on')
+  assert.ok(!/max-width:\s*132px/u.test(filterCss), 'the old cramped cap is gone')
+})
+
+test('an absent skill root is not reported as a missing project', async () => {
+  // `<project>/.dsh/skills` does not exist until the first skill is copied in;
+  // flagging it marked every registered project on a fresh profile.
+  const source = await readFile(join(here, '..', 'lib', 'index.js'), 'utf8')
+  const helper = source.slice(source.indexOf('function rootIsUsable(entry)'),
+    source.indexOf('/** Whether a root directory is present and readable. */'))
+  assert.ok(/entry\.scope === 'project'/u.test(helper), 'the check branches on scope')
+  assert.ok(/isDirectory\(entry\.projectRoot/u.test(helper),
+    'a project is judged by its own directory, not by its skill root')
+  assert.ok(!/isDirectory\(entry\.root\)/u.test(helper),
+    'the skill root must not decide usability')
+})
+
+test('the row and the detail pane both offer move and copy', async () => {
+  const source = await readFile(CLIENT_PATH, 'utf8')
+
+  const rowStart = source.indexOf('const rowOf = (skill) =>')
+  const row = source.slice(rowStart, source.indexOf('const trashRowOf', rowStart))
+  assert.ok(/onTransfer\('move', skill\)/u.test(row), 'the row opens the move dialog')
+  assert.ok(/disabled: skill\.linked/u.test(row), 'a linked skill cannot be moved from the row')
+
+  const detailStart = source.indexOf("detail = h('div', { className: 'skh-detail' }", source.indexOf("} else if (current === null)"))
+  const detail = source.slice(detailStart, source.indexOf("return h('div', { className: 'skh-view' }", detailStart))
+  assert.ok(/onTransfer\('move', current\)/u.test(detail))
+  assert.ok(/onTransfer\('copy', current\)/u.test(detail))
+})
+
+test('a name already at the destination asks for a delete, never a merge', async () => {
+  const source = await readFile(CLIENT_PATH, 'utf8')
+  const start = source.indexOf('const runTransfer =')
+  const block = source.slice(start, source.indexOf('/** Close the dialog', start))
+
+  assert.ok(/e\.code === 'target-exists'/u.test(block), 'the refusal is recognised by code')
+  assert.ok(!/\/delete/u.test(block), 'the dialog never deletes the blocking skill itself')
+  assert.ok(/setTransferConflict/u.test(block), 'the refusal keeps the dialog open with guidance')
+
+  const title = source.slice(source.indexOf("targetExistsTitle:"))
+  assert.ok(/请先删除目标位置的同名技能/u.test(title) || /Delete the skill at the destination first/u.test(title),
+    'the guidance tells the user to delete first')
+})
+
+test('the transfer dialog selects the skill that blocked the transfer', async () => {
+  const source = await readFile(CLIENT_PATH, 'utf8')
+  const start = source.indexOf('const openConflict =')
+  const block = source.slice(start, source.indexOf('const skills = (data && data.skills)', start))
+  assert.ok(/setSelected\(path\)/u.test(block), 'the blocker becomes the selected skill')
+  assert.ok(/setScopeFilter\('all'\)/u.test(block), 'the view widens so the blocker is visible')
+})

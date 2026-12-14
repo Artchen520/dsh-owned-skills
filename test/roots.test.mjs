@@ -1,14 +1,17 @@
 // Round-trip tests for the managed-root logic, on throwaway fixtures.
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
 
 import {
   DISABLED_SUFFIX, INVOCATION_MODES, LEGACY_TRASH_DIR_NAMES, SKILL_FILE, TRASH_DIR_NAME,
-  isInside, listSkills, managedRoots, modeOf, moveToTrash, purgeTrash, readSkillDocument,
-  restoreFromTrash, rewriteFrontmatter, setDisabled, setInvocation, sweepTrash,
+  cleanTemporaries, isInside, isStagingName, listSkills, managedRoots, modeOf, moveToTrash,
+  purgeTrash, readSkillDocument, removeTree, resolveProjectRoot, restoreFromTrash,
+  rewriteFrontmatter, setDisabled, setInvocation, sweepTrash, transferSkill,
 } from '../lib/roots.js'
 
 /** Build an isolated workspace plus an isolated DSH home. */
@@ -530,4 +533,353 @@ test('rewriteFrontmatter keeps CRLF line endings', () => {
   const out = rewriteFrontmatter('---\r\nname: x\r\n---\r\nbody\r\n', [['user-invocable', 'true']])
   assert.ok(out.includes('\r\n'), 'the file keeps its own line endings')
   assert.ok(!/[^\r]\n/u.test(out.slice(0, out.indexOf('body'))), 'no bare LF creeps in')
+})
+
+
+/* ------------------------------------------------------------------ *
+ * Moving and copying between roots
+ * ------------------------------------------------------------------ */
+
+/** A fixture with two registered workspaces, each with its own repository. */
+function transferFixture() {
+  const root = mkdtempSync(join(tmpdir(), 'owned-skills-transfer-'))
+  const home = mkdtempSync(join(tmpdir(), 'owned-skills-th-'))
+  const alpha = join(root, 'alpha')
+  const beta = join(root, 'beta')
+  for (const dir of [alpha, beta]) {
+    mkdirSync(join(dir, '.git'), { recursive: true })
+    mkdirSync(join(dir, '.dsh', 'skills'), { recursive: true })
+  }
+  const workspaces = [
+    { path: alpha, id: 'ws-alpha', title: 'Alpha' },
+    { path: beta, id: 'ws-beta', title: 'Beta' },
+  ]
+  const roots = managedRoots(workspaces, { home })
+  const userRoot = roots.find((entry) => entry.scope === 'user').root
+  const alphaRoot = roots.find((entry) => entry.workspaceId === 'ws-alpha').root
+  const betaRoot = roots.find((entry) => entry.workspaceId === 'ws-beta').root
+
+  const write = (dir, name, body = 'body\n') => {
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, SKILL_FILE), `---\nname: ${name}\ndescription: fixture\n---\n\n${body}`)
+  }
+
+  return {
+    root,
+    home,
+    alpha,
+    beta,
+    roots,
+    userRoot,
+    alphaRoot,
+    betaRoot,
+    write,
+    list: () => listSkills(workspaces, { home }),
+    dispose() {
+      rmSync(root, { recursive: true, force: true })
+      rmSync(home, { recursive: true, force: true })
+    },
+  }
+}
+
+test('the project root is the nearest ancestor carrying a .git marker', () => {
+  const root = mkdtempSync(join(tmpdir(), 'owned-skills-repo-'))
+  try {
+    const repo = join(root, 'repo')
+    const nested = join(repo, 'packages', 'inner')
+    mkdirSync(join(repo, '.git'), { recursive: true })
+    mkdirSync(nested, { recursive: true })
+
+    // DSH scans <projectRoot>/.dsh/skills, so a nested workspace must resolve
+    // upward to the repository rather than to its own directory.
+    assert.equal(resolveProjectRoot(nested), repo)
+    assert.equal(resolveProjectRoot(repo), repo)
+
+    const outside = join(root, 'loose')
+    mkdirSync(outside, { recursive: true })
+    assert.equal(resolveProjectRoot(outside), outside, 'no .git: the directory is the root')
+
+    const workspace = mkdtempSync(join(root, 'ws-'))
+    mkdirSync(join(root, 'wsx'), { recursive: true })
+    assert.equal(resolveProjectRoot(workspace), workspace)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('two workspaces inside one repository collapse onto a single root', () => {
+  const root = mkdtempSync(join(tmpdir(), 'owned-skills-repo2-'))
+  try {
+    const repo = join(root, 'repo')
+    const left = join(repo, 'left')
+    const right = join(repo, 'right')
+    mkdirSync(join(repo, '.git'), { recursive: true })
+    mkdirSync(left, { recursive: true })
+    mkdirSync(right, { recursive: true })
+
+    const roots = managedRoots([{ path: left, id: 'a', title: 'L' }, { path: right, id: 'b', title: 'R' }],
+      { home: join(root, 'home') })
+    const projects = roots.filter((entry) => entry.scope === 'project')
+    assert.equal(projects.length, 1, 'the same repository is scanned once')
+    assert.equal(projects[0].root, join(repo, '.dsh', 'skills'))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('roots carry the workspace title and id the UI needs', () => {
+  const f = transferFixture()
+  try {
+    const project = f.roots.find((entry) => entry.workspaceId === 'ws-alpha')
+    assert.equal(project.title, 'Alpha')
+    assert.equal(project.projectRoot, f.alpha)
+    assert.equal(project.label, 'Alpha', 'the label names the project, not the scope')
+    const user = f.roots.find((entry) => entry.scope === 'user')
+    assert.equal(user.projectRoot, undefined, 'the user root has no project root')
+  } finally {
+    f.dispose()
+  }
+})
+
+test('a move relocates the whole skill and leaves nothing behind', () => {
+  const f = transferFixture()
+  try {
+    f.write(join(f.alphaRoot, 'demo'), 'demo')
+    const source = join(f.alphaRoot, 'demo')
+    const result = transferSkill(source, f.betaRoot, f.roots, 'move')
+
+    assert.equal(result.kind, 'move')
+    assert.equal(result.changed, true)
+    assert.equal(result.path, join(f.betaRoot, 'demo'))
+    assert.ok(!existsSync(source), 'the source directory is gone')
+    assert.ok(existsSync(join(f.betaRoot, 'demo', SKILL_FILE)))
+
+    const listed = f.list()
+    assert.equal(listed.length, 1, 'still exactly one copy')
+    assert.equal(listed[0].root, f.betaRoot)
+  } finally {
+    f.dispose()
+  }
+})
+
+test('a copy leaves the source and produces an independent tree', () => {
+  const f = transferFixture()
+  try {
+    f.write(join(f.userRoot, 'demo'), 'original\n')
+    const source = join(f.userRoot, 'demo')
+    const result = transferSkill(source, f.alphaRoot, f.roots, 'copy')
+
+    assert.equal(result.changed, true)
+    assert.ok(existsSync(join(source, SKILL_FILE)), 'the source survives')
+    const copied = join(f.alphaRoot, 'demo', SKILL_FILE)
+    assert.ok(existsSync(copied))
+
+    // Independent means editing one does not touch the other.
+    writeFileSync(copied, '---\nname: demo\ndescription: changed\n---\n\nother\n')
+    assert.ok(readFileSync(join(source, SKILL_FILE), 'utf8').includes('original'))
+  } finally {
+    f.dispose()
+  }
+})
+
+test('a transfer keeps the archived state and the invocation mode', () => {
+  const f = transferFixture()
+  try {
+    const source = join(f.userRoot, 'demo')
+    f.write(source, 'body\n')
+    setInvocation(source, 'manual', f.roots)
+    setDisabled(source, true, f.roots)
+    assert.ok(existsSync(join(source, SKILL_FILE + DISABLED_SUFFIX)))
+
+    transferSkill(source, f.betaRoot, f.roots, 'copy')
+
+    const copiedDir = join(f.betaRoot, 'demo')
+    assert.ok(existsSync(join(copiedDir, SKILL_FILE + DISABLED_SUFFIX)),
+      'a disabled skill stays disabled at the destination')
+    const [skill] = f.list().filter((entry) => entry.root === f.betaRoot)
+    assert.equal(skill.disabled, true)
+    assert.equal(skill.mode, 'off')
+  } finally {
+    f.dispose()
+  }
+})
+
+test('a copy keeps resource files beside SKILL.md', () => {
+  const f = transferFixture()
+  try {
+    const source = join(f.userRoot, 'demo')
+    f.write(source, 'body\n')
+    mkdirSync(join(source, 'templates'), { recursive: true })
+    writeFileSync(join(source, 'templates', 'note.txt'), 'a resource\n')
+
+    transferSkill(source, f.alphaRoot, f.roots, 'copy')
+    assert.equal(readFileSync(join(f.alphaRoot, 'demo', 'templates', 'note.txt'), 'utf8'), 'a resource\n')
+  } finally {
+    f.dispose()
+  }
+})
+
+test('a destination that already holds the name is refused, never overwritten', () => {
+  const f = transferFixture()
+  try {
+    f.write(join(f.userRoot, 'demo'), 'user version\n')
+    f.write(join(f.alphaRoot, 'demo'), 'project version\n')
+    const before = readFileSync(join(f.alphaRoot, 'demo', SKILL_FILE), 'utf8')
+
+    assert.throws(
+      () => transferSkill(join(f.userRoot, 'demo'), f.alphaRoot, f.roots, 'copy'),
+      (error) => error.code === 'target-exists',
+    )
+    assert.equal(readFileSync(join(f.alphaRoot, 'demo', SKILL_FILE), 'utf8'), before,
+      'the existing skill is untouched')
+    assert.ok(existsSync(join(f.userRoot, 'demo', SKILL_FILE)), 'the source is untouched')
+
+    // A move over an occupied name is refused on the same terms.
+    assert.throws(
+      () => transferSkill(join(f.userRoot, 'demo'), f.alphaRoot, f.roots, 'move'),
+      (error) => error.code === 'target-exists',
+    )
+    assert.ok(existsSync(join(f.userRoot, 'demo', SKILL_FILE)))
+  } finally {
+    f.dispose()
+  }
+})
+
+test('a transfer to the root the skill already lives in changes nothing', () => {
+  const f = transferFixture()
+  try {
+    f.write(join(f.alphaRoot, 'demo'), 'body\n')
+    const source = join(f.alphaRoot, 'demo')
+    const result = transferSkill(source, f.alphaRoot, f.roots, 'move')
+    assert.equal(result.changed, false)
+    assert.equal(result.alreadyThere, true)
+    assert.ok(existsSync(join(source, SKILL_FILE)))
+  } finally {
+    f.dispose()
+  }
+})
+
+test('a linked skill can neither be moved nor copied', (t) => {
+  const f = transferFixture()
+  const outside = mkdtempSync(join(tmpdir(), 'owned-skills-ext-'))
+  try {
+    writeFileSync(join(outside, SKILL_FILE), '---\nname: linked\ndescription: external\n---\n\nbody\n')
+    const linkPath = join(f.alphaRoot, 'linked')
+    try {
+      symlinkSync(outside, linkPath, 'junction')
+    } catch {
+      t.skip('junction creation not permitted here')
+      return
+    }
+
+    assert.throws(() => transferSkill(linkPath, f.betaRoot, f.roots, 'move'), /linked-skill/u)
+    assert.throws(() => transferSkill(linkPath, f.betaRoot, f.roots, 'copy'), /linked-skill/u)
+
+    // Defence in depth: even if a link reached the copy path, the target must
+    // survive, because removeTree unlinks instead of descending.
+    assert.ok(existsSync(join(outside, SKILL_FILE)), 'the link target is untouched')
+    assert.ok(existsSync(linkPath), 'the link itself is untouched')
+  } finally {
+    rmSync(outside, { recursive: true, force: true })
+    f.dispose()
+  }
+})
+
+test('a path outside every managed root is refused', () => {
+  const f = transferFixture()
+  try {
+    f.write(join(f.alphaRoot, 'demo'), 'body\n')
+    assert.throws(() => transferSkill(f.alpha, f.betaRoot, f.roots, 'copy'), /protected-path/u)
+    assert.throws(() => transferSkill(join(f.alphaRoot, 'demo'), tmpdir(), f.roots, 'copy'), /bad-scope/u)
+  } finally {
+    f.dispose()
+  }
+})
+
+test('a staging directory left by an interrupted transfer is cleared on startup', () => {
+  const f = transferFixture()
+  try {
+    const staged = join(f.alphaRoot, 'demo.moving-abc123')
+    mkdirSync(staged, { recursive: true })
+    writeFileSync(join(staged, SKILL_FILE), '---\nname: demo\ndescription: partial\n---\n')
+    assert.equal(isStagingName('demo.moving-abc123'), true)
+    assert.equal(isStagingName('demo'), false)
+
+    // A half-written transfer must never be offered as a skill.
+    assert.equal(f.list().filter((skill) => skill.name === 'demo').length, 0)
+
+    cleanTemporaries(f.roots)
+    assert.ok(!existsSync(staged), 'the staging directory is gone')
+  } finally {
+    f.dispose()
+  }
+})
+
+test('removeTree unlinks a directory junction instead of deleting its target', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'owned-skills-rm-'))
+  try {
+    const target = join(root, 'target')
+    mkdirSync(target, { recursive: true })
+    writeFileSync(join(target, 'keep.txt'), 'keep me\n')
+    const link = join(root, 'link')
+    try {
+      symlinkSync(target, link, 'junction')
+    } catch {
+      t.skip('junction creation not permitted here')
+      return
+    }
+
+    removeTree(link)
+    assert.ok(!existsSync(link), 'the link is removed')
+    assert.ok(existsSync(join(target, 'keep.txt')), 'the target survives')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('removeTree deletes an ordinary tree completely', () => {
+  const root = mkdtempSync(join(tmpdir(), 'owned-skills-rm2-'))
+  try {
+    const tree = join(root, 'tree')
+    mkdirSync(join(tree, 'nested'), { recursive: true })
+    writeFileSync(join(tree, 'a.txt'), 'a\n')
+    writeFileSync(join(tree, 'nested', 'b.txt'), 'b\n')
+
+    removeTree(tree)
+    assert.ok(!existsSync(tree), 'the whole tree is gone')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a completed transfer leaves no staging directory behind', () => {
+  const f = transferFixture()
+  try {
+    const source = join(f.userRoot, 'demo')
+    f.write(source, 'body\n')
+    mkdirSync(join(source, 'resources'), { recursive: true })
+    writeFileSync(join(source, 'resources', 'a.txt'), 'a\n')
+
+    transferSkill(source, f.betaRoot, f.roots, 'copy')
+    const leftovers = readdirSync(f.betaRoot).filter((name) => isStagingName(name))
+    assert.deepEqual(leftovers, [], 'the staged tree was renamed, not left behind')
+    assert.ok(existsSync(join(source, SKILL_FILE)), 'the source is intact')
+  } finally {
+    f.dispose()
+  }
+})
+
+test('a refused transfer writes nothing at the destination', () => {
+  const f = transferFixture()
+  try {
+    const source = join(f.userRoot, 'demo')
+    f.write(source, 'body\n')
+    assert.throws(() => transferSkill(source, tmpdir(), f.roots, 'copy'), /bad-scope/u)
+
+    const leftovers = readdirSync(f.betaRoot).filter((name) => isStagingName(name))
+    assert.deepEqual(leftovers, [], 'nothing was staged')
+    assert.equal(f.list().length, 1, 'only the original skill exists')
+  } finally {
+    f.dispose()
+  }
 })
