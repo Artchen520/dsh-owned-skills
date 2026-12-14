@@ -7,7 +7,9 @@
 
 ## [Unreleased]
 
-### 新增
+暂无。
+
+## [2.4.0] - 2026-12-14
 
 - **移动与复制技能到别的范围。** 把一份技能迁到全局（`$DSH_HOME/skills`）或某个已登记
   的项目根，也可以反向迁回。列表每行的「⋯」和右侧详情页都提供这两个入口，同一个弹窗里
@@ -323,7 +325,10 @@ dsh plugin --profile web add dsh-owned-skills
   （改名实现禁用、回收站实现删除），两者在 DSH 插件生态里都是通用做法。
   完整归属说明见 [LICENSE](LICENSE)。
 
-[Unreleased]: https://github.com/Artchen520/dsh-owned-skills/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/Artchen520/dsh-owned-skills/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.4.0
+[2.3.0]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.3.0
+[2.2.0]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.2.0
 [2.1.0]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.1.0
 [2.0.1]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.0.1
 [2.0.0]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.0.0
