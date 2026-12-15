@@ -9,6 +9,47 @@
 
 暂无。
 
+## [2.4.1] - 2026-12-15
+
+### 修复
+
+- **同盘移动失败不再删除源技能。** 同盘移动改为直接重命名到目标位置；只在 `EXDEV`
+  时走「复制到暂存目录 → 校验文件数与字节数 → 改名到位 → 删除源目录」。第二次改名
+  失败时只清理暂存副本，源技能保持原样。
+- **已删除的项目目录不再被移动/复制重新创建。** 宿主在移动/复制前检查目标项目根是否
+  存在，缺失时返回 404 `target-missing`；传输弹窗同时禁用不可用的目标项目，并默认选中
+  第一个可用目标。
+- **路径越界校验改用真实路径。** `isInside` 与新增的 `owningRoot` 使用
+  `realpathSync.native` 解析链接，不存在的新路径沿最近存在的祖先解析；穿越中间
+  junction / 符号链接的路径不再被当作在管理根内，管理根目录本身也不再被当成技能目录。
+- **归档技能改调用方式失败时不再半启用。** 先在 `SKILL.md.disabled` 上完成 frontmatter
+  改写，成功后才重命名启用；frontmatter 解析失败时技能保持归档状态。
+- **界面细节**：范围筛选不再出现「仅项目「项目「…」」」的重复前缀；移动成功后详情页
+  跟随新路径；复制路径先等待剪贴板写入结果再提示成功或失败。
+- **错误码映射补全**：`method-not-allowed` → 405，`bad-mode` / `no-frontmatter` /
+  `bad-json` → 400，`body-too-large` → 413。超限请求体继续排空后返回 413，不再先销毁
+  连接导致响应丢失。
+- **传输弹窗键盘支持**：打开时焦点移入、关闭时还原，`Esc` 关闭，`Tab` 在弹窗内循环；
+  操作类型字段不再重复弹窗标题。
+
+### 变更
+
+- **列表不再递归统计目录大小。** `GET /api/owned-skills/list` 的 `size` / `fileCount`
+  改为 `null`；改由 `GET /api/owned-skills/document` 为当前详情页的技能计算并返回
+  `size` / `fileCount`。列表的链接判断复用 `dirent`，不再为每个技能重读父目录；
+  `/list` 复用已解析的管理根。
+- 技能目录内嵌套的 junction 不再被大小统计跟随，避免越界遍历或递归环路。
+- README 同步 DSH 0.3 的声明式准入、实测版本与开发命令说明；补充
+  `realpathSync.native` 的 Windows 链接注意事项。
+- 新增发布辅助脚本 `scripts/make-release.mjs`，从 CHANGELOG 自动生成 GitHub Release
+  的 name 与 body，并纳入 `npm run check`。
+
+### 说明
+
+- 新增测试覆盖同盘 rename 失败、跨盘 `EXDEV` 成功与失败、失效项目目标、中间链接
+  越界、嵌套链接统计、归档技能 frontmatter 不可用时不半启用、`bad-json`、405、413
+  以及列表跳过大小的行为。全量 139 条测试通过。
+
 ## [2.4.0] - 2026-12-14
 
 - **移动与复制技能到别的范围。** 把一份技能迁到全局（`$DSH_HOME/skills`）或某个已登记
@@ -325,7 +366,8 @@ dsh plugin --profile web add dsh-owned-skills
   （改名实现禁用、回收站实现删除），两者在 DSH 插件生态里都是通用做法。
   完整归属说明见 [LICENSE](LICENSE)。
 
-[Unreleased]: https://github.com/Artchen520/dsh-owned-skills/compare/v2.4.0...HEAD
+[Unreleased]: https://github.com/Artchen520/dsh-owned-skills/compare/v2.4.1...HEAD
+[2.4.1]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.4.1
 [2.4.0]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.4.0
 [2.3.0]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.3.0
 [2.2.0]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.2.0
