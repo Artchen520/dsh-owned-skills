@@ -1,7 +1,8 @@
 // Round-trip tests for the managed-root logic, on throwaway fixtures.
 import assert from 'node:assert/strict'
 import {
-  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync,
+  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync,
+  writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -879,6 +880,196 @@ test('a refused transfer writes nothing at the destination', () => {
     const leftovers = readdirSync(f.betaRoot).filter((name) => isStagingName(name))
     assert.deepEqual(leftovers, [], 'nothing was staged')
     assert.equal(f.list().length, 1, 'only the original skill exists')
+  } finally {
+    f.dispose()
+  }
+})
+
+test('a same-volume move whose rename fails leaves the source intact', () => {
+  const f = transferFixture()
+  try {
+    const source = join(f.userRoot, 'demo')
+    f.write(source, 'precious\n')
+    const before = readFileSync(join(source, SKILL_FILE), 'utf8')
+    const io = {
+      rename: () => { throw Object.assign(new Error('injected rename failure'), { code: 'EIO' }) },
+    }
+    assert.throws(() => transferSkill(source, f.betaRoot, f.roots, 'move', io),
+      (error) => error.code === 'transfer-failed')
+    assert.equal(readFileSync(join(source, SKILL_FILE), 'utf8'), before,
+      'the only copy must not be deleted by a failed rename')
+    assert.ok(!existsSync(join(f.betaRoot, 'demo')), 'nothing landed at the destination')
+    const leftovers = readdirSync(f.betaRoot).filter((name) => isStagingName(name))
+    assert.deepEqual(leftovers, [], 'no staging directory was left behind')
+  } finally {
+    f.dispose()
+  }
+})
+
+test('a cross-device move copies, verifies, and only then removes the source', () => {
+  const f = transferFixture()
+  try {
+    const source = join(f.userRoot, 'demo')
+    f.write(source, 'body\n')
+    let calls = 0
+    const io = {
+      rename: (from, to) => {
+        calls += 1
+        // First rename: the source-to-destination attempt reports EXDEV, which
+        // is what a move across volumes looks like. The second (staging to the
+        // real destination name) is same-volume and succeeds.
+        if (calls === 1) throw Object.assign(new Error('cross-device'), { code: 'EXDEV' })
+        return renameSync(from, to)
+      },
+    }
+    const result = transferSkill(source, f.betaRoot, f.roots, 'move', io)
+    assert.equal(result.changed, true)
+    assert.ok(!existsSync(source), 'the source is removed after the destination is in place')
+    assert.ok(existsSync(join(f.betaRoot, 'demo', SKILL_FILE)))
+  } finally {
+    f.dispose()
+  }
+})
+
+test('a cross-device move whose staging rename fails keeps the source', () => {
+  const f = transferFixture()
+  try {
+    const source = join(f.userRoot, 'demo')
+    f.write(source, 'body\n')
+    let calls = 0
+    const io = {
+      rename: () => {
+        calls += 1
+        if (calls === 1) throw Object.assign(new Error('cross-device'), { code: 'EXDEV' })
+        throw Object.assign(new Error('injected second rename failure'), { code: 'EIO' })
+      },
+    }
+    assert.throws(() => transferSkill(source, f.betaRoot, f.roots, 'move', io),
+      (error) => error.code === 'transfer-failed')
+    assert.ok(existsSync(join(source, SKILL_FILE)), 'the source survives')
+    assert.ok(!existsSync(join(f.betaRoot, 'demo')), 'no half-built skill at the destination')
+    const leftovers = readdirSync(f.betaRoot).filter((name) => isStagingName(name))
+    assert.deepEqual(leftovers, [], 'the staging copy is cleaned up')
+  } finally {
+    f.dispose()
+  }
+})
+
+test('a move to a project whose directory is gone is refused and not recreated', () => {
+  const f = transferFixture()
+  try {
+    const source = join(f.userRoot, 'demo')
+    f.write(source, 'body\n')
+    rmSync(f.beta, { recursive: true, force: true })
+
+    assert.throws(() => transferSkill(source, f.betaRoot, f.roots, 'move'),
+      (error) => error.code === 'target-missing')
+    assert.ok(!existsSync(f.beta), 'the deleted project is not resurrected')
+    assert.ok(existsSync(join(source, SKILL_FILE)), 'the source is untouched')
+  } finally {
+    f.dispose()
+  }
+})
+
+test('a linked intermediate directory is not a way out of the managed roots', (t) => {
+  const f = fixture()
+  const outside = mkdtempSync(join(tmpdir(), 'owned-skills-outside-'))
+  try {
+    writeFileSync(join(outside, SKILL_FILE), '---\nname: secret\ndescription: outside\n---\n\nsecret\n')
+    const outerLink = join(f.workspace, '.dsh', 'skills', 'outer')
+    try {
+      symlinkSync(outside, outerLink, 'junction')
+    } catch {
+      t.skip('junction creation not permitted here')
+      return
+    }
+    // A path THROUGH the link names the external tree; it must be refused just
+    // like the external path itself.
+    const throughLink = join(outerLink, 'inner')
+    mkdirSync(join(outside, 'inner'), { recursive: true })
+    writeFileSync(join(outside, 'inner', SKILL_FILE),
+      '---\nname: secret\ndescription: outside\n---\n\nsecret\n')
+    assert.throws(() => readSkillDocument(throughLink, f.roots),
+      (error) => error.code === 'protected-path')
+    assert.throws(() => setDisabled(throughLink, true, f.roots),
+      (error) => error.code === 'protected-path')
+  } finally {
+    rmSync(outside, { recursive: true, force: true })
+    f.dispose()
+  }
+})
+
+test('a nested link inside a skill is not followed when measuring it', (t) => {
+  const f = fixture()
+  const big = mkdtempSync(join(tmpdir(), 'owned-skills-big-'))
+  try {
+    writeFileSync(join(big, 'data.bin'), Buffer.alloc(1024, 1))
+    const nested = join(f.skillDir, 'linked-resources')
+    try {
+      symlinkSync(big, nested, 'junction')
+    } catch {
+      t.skip('junction creation not permitted here')
+      return
+    }
+    const [skill] = f.list()
+    assert.ok(skill.size < 1024, 'the external tree does not count toward the skill size')
+  } finally {
+    rmSync(big, { recursive: true, force: true })
+    f.dispose()
+  }
+})
+
+test('switching an archived skill on does not enable it when frontmatter is unusable', () => {
+  const f = fixture()
+  try {
+    writeFileSync(join(f.skillDir, SKILL_FILE),
+      '---\nname: demo\ndescription: fixture\n---\n\nbody\n')
+    setDisabled(f.skillDir, true, f.roots)
+    // Replace the archived file with one that has no frontmatter at all: the
+    // mode write must fail, and the skill must stay archived rather than being
+    // half-enabled with its old invocation keys.
+    writeFileSync(join(f.skillDir, SKILL_FILE + DISABLED_SUFFIX), 'just text\n')
+    assert.throws(() => setInvocation(f.skillDir, 'manual', f.roots),
+      (error) => error.code === 'no-frontmatter')
+    assert.ok(existsSync(join(f.skillDir, SKILL_FILE + DISABLED_SUFFIX)),
+      'the skill is still archived')
+    assert.ok(!existsSync(join(f.skillDir, SKILL_FILE)), 'the skill was not enabled')
+  } finally {
+    f.dispose()
+  }
+})
+
+test('a mode change rewrites an archived file before renaming it back', () => {
+  const f = fixture()
+  try {
+    setDisabled(f.skillDir, true, f.roots)
+    const result = setInvocation(f.skillDir, 'manual', f.roots)
+    assert.equal(result.disabled, false)
+    assert.ok(existsSync(join(f.skillDir, SKILL_FILE)))
+    const text = readFileSync(join(f.skillDir, SKILL_FILE), 'utf8')
+    assert.match(text, /^disable-model-invocation: true$/mu)
+    assert.match(text, /^user-invocable: true$/mu)
+  } finally {
+    f.dispose()
+  }
+})
+
+test('the list can skip the recursive size walk and the document reports it', () => {
+  const f = fixture()
+  try {
+    writeFileSync(join(f.skillDir, 'extra.bin'), Buffer.alloc(2048, 2))
+    const fast = listSkills([f.workspace], { home: f.home, sizes: false })
+    assert.equal(fast.length, 1)
+    assert.equal(fast[0].size, null, 'the fast listing does not measure the tree')
+    assert.equal(fast[0].fileCount, null)
+
+    const full = f.list()
+    assert.ok(full[0].size >= 2048, 'the default listing still carries the size')
+    assert.ok(full[0].fileCount >= 2, 'and the file count')
+
+    const doc = readSkillDocument(f.skillDir, f.roots)
+    assert.ok(doc.size >= 2048, 'the document carries its own size')
+    assert.ok(doc.fileCount >= 2, 'and its file count')
   } finally {
     f.dispose()
   }

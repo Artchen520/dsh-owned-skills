@@ -88,7 +88,7 @@ DSH 真正会扫描的位置。
 
 ## 安装
 
-## 从 GitHub 安装
+### 从 GitHub 安装
 
 ```
 dsh plugin --profile web add github:Artchen520/dsh-owned-skills
@@ -130,16 +130,17 @@ dsh plugin --profile web remove dsh-owned-skills
 
 - 所有写操作只允许发生在上面两个根目录内，越界一律拒绝（`protected-path`）。
 - 链接型技能一律拒绝改调用方式、禁用和删除（`linked-skill`）。删除的彻底清理是递归删除，顺着 junction / 符号链接会毁掉链接目标，所以宁可整类拒绝，也不提供「删链接但不清回收站」的半套方案；`purgeTrash` 另有一层防御，万一回收站里存在历史遗留的链接条目，只解除链接、绝不递归删除。
-- **HTTP 路由先过 DSH 宿主的准入层**：每个请求进入处理器前调用
-  `ctx.connection.requestRejection(request)`，只放行携带存活认证 Peer 的请求；宿主回 401 / 403 就原样回给调用方。宿主没有该服务时 **所有路由一律 403**（fail-closed），不退回按地址放行。
+- **HTTP 路由先过 DSH 宿主的准入层**：每条路由在注册时声明 `auth: 'required'`，由
+  WebServer 在分发前经 `webserver/authorize` 判定，只把带存活认证 Peer 的请求交给处理器；
+  没有 Peer 的调用一律 403（fail-closed），不退回按地址放行。
 - 回环地址校验（127.0.0.1 / ::1）保留为第二道防线。它只证明请求来自本机，不证明是谁发的——浏览器里任意网页都能访问 `127.0.0.1`，`text/plain` 的 POST 还是 CORS 简单请求、不触发预检，所以这道不能当访问边界用。
 - 不做任何网络访问，不读取技能正文以外的文件，不保存任何凭据。
 
 ## 开发
 
 ```
-npm run check   # 四个文件的语法检查
-npm test        # 托管根逻辑、移动/复制、路由、准入策略（123 条）
+npm run check   # 宿主两个模块、配置、浏览器脚本与发布辅助脚本的语法检查
+npm test        # 托管根逻辑、移动/复制、路由、准入策略
 ```
 
 ## DSH 版本要求
@@ -163,16 +164,18 @@ DSH 0.3 把 HTTP 路由的准入从「插件自己在 handler 里调
 - 移动和复制**不做内容比较**：目标位置有同名技能就拒绝，由用户先删除。本插件不提供覆盖或合并。
 - 同名技能在 DSH 里是「项目覆盖全局」（项目根 rank 100 优先于用户根 400），被遮蔽的那份仍在磁盘上，本插件会把它照常列出来——界面列的是磁盘事实，不是某个项目里的生效视图。
 - 移动/复制**不处理链接型技能**，也不改写 `SKILL.md` 以外任何引用该技能名称的地方。
-- 在 DSH `0.3.0-rc.1` / Windows / Node 26 上实测；`0.2.x` 不兼容（见上节）。
-- 技能管理页在操作后需要点一次「刷新」；但 `/` 菜单会自动更新（靠 `plugin-manager/changed` 事件）。
+- 在 DSH `0.3.0-rc.2` / Windows / Node 26 上实测；`0.2.x` 不兼容（见上节）。
+- 技能管理页在操作后自动重新读取列表，不需要手动刷新；`/` 菜单会自动更新（靠
+  `plugin-manager/changed` 事件）。
 
-## Windows 链接处理的两个坑
+## Windows 链接处理的几个坑
 
-这两个都是实测踩出来的，Windows 上写同类工具要注意：
+以下几点都是实测踩出来的，Windows 上写同类工具要注意：
 
 1. `lstat().isSymbolicLink()` 对 **Node 自己创建的 junction 返回 `false`**，只有外部工具创建的才返回 `true`。只靠它判断会漏掉一类链接，所以本实现同时检查 lstat 和 `readdir` 的 dirent。
 2. 删除**目录型 junction 必须用 `rmdirSync`**：`unlinkSync` 报 EPERM，而 `rmSync(recursive: true)` 会顺着链接把**目标目录的内容**删掉。这正是本插件对链接型技能一律拒绝删除的原因。
 3. 同理，移动/复制用到的临时目录清理**不走 `rmSync(recursive)`**，而是自己逐层遍历、遇到链接只解除链接不下降——否则一个技能目录里藏着的 junction 就足以毁掉别的工具的安装目录。
+4. **路径包含判断要用 `realpathSync.native`**：它的 JS 版本（`realpathSync`）在 Windows 上不会解析 junction，会漏掉"中间一层是链接、路径字面仍在根目录内"的越界写法；`sync` 版本对不存在的路径抛 ENOENT，仍可沿最近存在的祖先解析。
 
 ## 版本记录
 

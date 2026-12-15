@@ -45,7 +45,7 @@
     "dsh": "^0.3.0-rc.1"
   },
   "scripts": {
-    "check": "node --check lib/index.js && node --check lib/roots.js && node --check lib/config.js && node --check lib/client.js",
+    "check": "node --check lib/index.js && node --check lib/roots.js && node --check lib/config.js && node --check lib/client.js && node --check scripts/make-release.mjs",
     "test": "node test/config.test.mjs && node test/surfaces.test.mjs && node test/markdown.test.mjs && node test/roots.test.mjs && node test/routes.test.mjs && node test/admission.test.mjs"
   },
   "dsh": {

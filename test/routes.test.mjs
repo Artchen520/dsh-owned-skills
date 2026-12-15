@@ -105,6 +105,29 @@ function host() {
       })
       return done.then(() => ({ status: res.status, body: res.payload }))
     },
+    /** POST a raw (possibly invalid) body through the same handler. */
+    postRaw(path, raw) {
+      const route = routes.get(`/api/owned-skills${path}`)
+      assert.ok(route !== undefined, `route ${path} is registered`)
+      const req = new EventEmitter()
+      req.method = 'POST'
+      req.url = `/api/owned-skills${path}`
+      req.headers = { host: '127.0.0.1:3080' }
+      req.socket = { remoteAddress: '127.0.0.1' }
+      const res = { status: 0, payload: null, writeHead(status) { this.status = status } }
+      const done = new Promise((resolve) => {
+        res.end = (text) => {
+          res.payload = text === undefined ? null : JSON.parse(text)
+          resolve()
+        }
+      })
+      route.handler(req, res, ADMITTED_PEER)
+      process.nextTick(() => {
+        req.emit('data', Buffer.from(raw, 'utf8'))
+        req.emit('end')
+      })
+      return done.then(() => ({ status: res.status, body: res.payload }))
+    },
     /** GET one route and return its status plus decoded body. */
     get(path) {
       const route = routes.get(`/api/owned-skills${path}`)
@@ -313,6 +336,54 @@ test('a project whose directory is gone is reported as unusable', async () => {
     const list = await h.get('/list')
     const beta = list.body.roots.find((root) => root.workspaceId === 'ws-b')
     assert.equal(beta.exists, false)
+
+    // And it cannot receive a skill: recreating the deleted project just to
+    // hold the skill would be a silent write outside the user's live tree.
+    h.write(h.userRoot, 'demo')
+    const moved = await h.post('/move', {
+      path: join(h.userRoot, 'demo'),
+      target: { scope: 'project', workspaceId: 'ws-b' },
+    })
+    assert.equal(moved.status, 404)
+    assert.equal(moved.body.error, 'target-missing')
+    assert.ok(readFileSync(join(h.userRoot, 'demo', 'SKILL.md'), 'utf8').includes('body'),
+      'the source is untouched')
+  } finally {
+    h.dispose()
+  }
+})
+
+test('a body that is not JSON answers 400 with a stable code', async () => {
+  const h = host()
+  try {
+    h.write(h.userRoot, 'demo')
+    const result = await h.postRaw('/mode', 'not json')
+    assert.equal(result.status, 400)
+    assert.equal(result.body.error, 'bad-json')
+  } finally {
+    h.dispose()
+  }
+})
+
+test('an oversized body answers 413 rather than dropping the connection', async () => {
+  const h = host()
+  try {
+    h.write(h.userRoot, 'demo')
+    const large = JSON.stringify({ path: 'x', mode: 'both', padding: 'x'.repeat(1_100_000) })
+    const result = await h.postRaw('/mode', large)
+    assert.equal(result.status, 413)
+    assert.equal(result.body.error, 'body-too-large')
+  } finally {
+    h.dispose()
+  }
+})
+
+test('a wrong HTTP method answers 405 rather than 500', async () => {
+  const h = host()
+  try {
+    const result = await h.get('/mode')
+    assert.equal(result.status, 405)
+    assert.equal(result.body.error, 'method-not-allowed')
   } finally {
     h.dispose()
   }
