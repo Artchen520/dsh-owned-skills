@@ -102,6 +102,26 @@ dsh plugin --profile web add <本目录>
 
 安装后重启 DSH，打开 **设置 → 技能管理**，或点左侧栏的 **技能管理**。
 
+## 更新
+
+在插件市场里可以点「更新」时直接更新；没有「更新」按钮或更新失败时，用命令行先移除再安装，
+装完重启 DSH：
+
+```
+dsh plugin --profile web remove dsh-owned-skills
+dsh plugin --profile web add github:Artchen520/dsh-owned-skills
+```
+
+安装指定版本时在末尾加 `#<tag>`，例如 `github:Artchen520/dsh-owned-skills#v2.4.1`。
+
+> 本插件目前从 GitHub 默认分支安装，市场收录目录里没有 npm 版本号，所以卡片上不显示版本，
+> 市场也可能不提供「更新」提示——这时用上面的命令手动更新。以后发布到 npm 后，可改用
+> `dsh plugin --profile web add dsh-owned-skills@latest` 与
+> `dsh plugin --profile web update dsh-owned-skills`。
+>
+> DSH 0.2.x 装不上最新版（见「DSH 版本要求」）。暂时不能升级 DSH 的可安装最后一个支持
+> 0.2.x 的版本：`dsh plugin --profile web add github:Artchen520/dsh-owned-skills#v2.3.0`。
+
 ## 打开方式
 
 两个入口都能用，也可以在 **插件 → dsh-owned-skills → 打开方式** 里各开关：
