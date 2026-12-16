@@ -9,6 +9,20 @@
 
 暂无。
 
+## [2.4.2] - 2026-12-16
+
+### 变更
+
+- **README 新增「更新」一节。** 写明在插件市场更新、用命令行先移除再安装取默认分支最新版，
+  以及按版本 tag 安装的方式；同时注明市场卡片不显示版本与下载量的原因，并给出 DSH 0.2.x
+  可回退安装的最后一个版本 v2.3.0。
+- README 开发一节不再列出发布辅助脚本的语法检查：该脚本的仓库副本已删除，现在只由项目
+  skill `release-dsh-owned-skills` 维护；`npm run check` 同步去掉这一项。
+
+### 说明
+
+- 本次只有文档与发布脚本归属调整，未改插件行为。全量 139 条测试通过。
+
 ## [2.4.1] - 2026-12-15
 
 ### 修复
@@ -366,7 +380,8 @@ dsh plugin --profile web add dsh-owned-skills
   （改名实现禁用、回收站实现删除），两者在 DSH 插件生态里都是通用做法。
   完整归属说明见 [LICENSE](LICENSE)。
 
-[Unreleased]: https://github.com/Artchen520/dsh-owned-skills/compare/v2.4.1...HEAD
+[Unreleased]: https://github.com/Artchen520/dsh-owned-skills/compare/v2.4.2...HEAD
+[2.4.2]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.4.2
 [2.4.1]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.4.1
 [2.4.0]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.4.0
 [2.3.0]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.3.0

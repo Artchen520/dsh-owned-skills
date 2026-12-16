@@ -1,6 +1,6 @@
 {
   "name": "dsh-owned-skills",
-  "version": "2.4.1",
+  "version": "2.4.2",
   "description": "Manage the skills DeepSeek Harness itself owns: set each skill to manual, automatic, both, or off, from Settings or the left sidebar.",
   "license": "MIT",
   "repository": {
