@@ -139,7 +139,7 @@ dsh plugin --profile web remove dsh-owned-skills
 ## 开发
 
 ```
-npm run check   # 宿主两个模块、配置、浏览器脚本与发布辅助脚本的语法检查
+npm run check   # 宿主两个模块、配置与浏览器脚本的语法检查
 npm test        # 托管根逻辑、移动/复制、路由、准入策略
 ```
 
