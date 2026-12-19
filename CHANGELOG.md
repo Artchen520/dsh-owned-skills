@@ -9,6 +9,16 @@
 
 暂无。
 
+## [2.4.3] - 2026-12-19
+
+### 修复
+
+- **空状态提示在右侧详情区内居中显示。** 技能页与回收站未选中条目时，提示不再贴在左侧列表边缘，也不会因内边距超出面板高度而略偏下；在窄屏堆叠布局下仍占满详情区宽度。空状态容器改为撑满剩余空间并采用 `border-box` 盒模型。
+
+### 说明
+
+- 新增空状态样式回归测试，覆盖撑满详情区、盒模型与水平/垂直居中声明。全量 140 条测试通过。
+
 ## [2.4.2] - 2026-12-16
 
 ### 变更
@@ -380,7 +390,8 @@ dsh plugin --profile web add dsh-owned-skills
   （改名实现禁用、回收站实现删除），两者在 DSH 插件生态里都是通用做法。
   完整归属说明见 [LICENSE](LICENSE)。
 
-[Unreleased]: https://github.com/Artchen520/dsh-owned-skills/compare/v2.4.2...HEAD
+[Unreleased]: https://github.com/Artchen520/dsh-owned-skills/compare/v2.4.3...HEAD
+[2.4.3]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.4.3
 [2.4.2]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.4.2
 [2.4.1]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.4.1
 [2.4.0]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.4.0
