@@ -9,6 +9,16 @@
 
 暂无。
 
+## [2.4.4] - 2026-12-19
+
+### 修复
+
+- **设置页的技能管理固定采用堆叠布局。** 设置对话框中不再随窗口变宽切回旧双栏：技能列表占满可用宽度并限制高度，详情在列表下方展开，由设置对话框承担整页滚动；搜索与刷新按钮在宽窗口下也能完整显示。侧边栏主面板仍保留宽屏双栏、窄屏堆叠的自适应布局。
+
+### 说明
+
+- 设置页与主面板使用不同的布局标识，容器查询只作用于主面板；新增设置页固定堆叠与主面板自适应回归测试。全量 141 条测试通过。
+
 ## [2.4.3] - 2026-12-19
 
 ### 修复
@@ -390,7 +400,8 @@ dsh plugin --profile web add dsh-owned-skills
   （改名实现禁用、回收站实现删除），两者在 DSH 插件生态里都是通用做法。
   完整归属说明见 [LICENSE](LICENSE)。
 
-[Unreleased]: https://github.com/Artchen520/dsh-owned-skills/compare/v2.4.3...HEAD
+[Unreleased]: https://github.com/Artchen520/dsh-owned-skills/compare/v2.4.4...HEAD
+[2.4.4]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.4.4
 [2.4.3]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.4.3
 [2.4.2]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.4.2
 [2.4.1]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.4.1
