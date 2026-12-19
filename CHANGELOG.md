@@ -9,6 +9,17 @@
 
 暂无。
 
+## [2.4.5] - 2026-12-19
+
+### 变更
+
+- **README 换用新的界面截图，并写明两个入口的布局差异。** 设置页固定为上下布局（列表在上、详情在下）；左侧栏主面板宽屏左右分栏、变窄后自动堆叠。补充「复制路径」、移动/复制弹窗入口，以及链接型技能除「复制路径」外全部置灰的说明；安装指定版本的示例更新到 `v2.4.4`。
+
+### 说明
+
+- `screenshots.json` 收录两张截图：`docs/owned-skills-settings.png`（新版设置页）与 `docs/owned-skills-main.png`（左侧栏主面板）。
+- 本次只有文档与截图更新，未改插件行为。全量 141 条测试通过。
+
 ## [2.4.4] - 2026-12-19
 
 ### 修复
@@ -400,7 +411,8 @@ dsh plugin --profile web add dsh-owned-skills
   （改名实现禁用、回收站实现删除），两者在 DSH 插件生态里都是通用做法。
   完整归属说明见 [LICENSE](LICENSE)。
 
-[Unreleased]: https://github.com/Artchen520/dsh-owned-skills/compare/v2.4.4...HEAD
+[Unreleased]: https://github.com/Artchen520/dsh-owned-skills/compare/v2.4.5...HEAD
+[2.4.5]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.4.5
 [2.4.4]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.4.4
 [2.4.3]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.4.3
 [2.4.2]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.4.2
