@@ -615,3 +615,18 @@ test('the transfer dialog selects the skill that blocked the transfer', async ()
   assert.ok(/setSelected\(path\)/u.test(block), 'the blocker becomes the selected skill')
   assert.ok(/setScopeFilter\('all'\)/u.test(block), 'the view widens so the blocker is visible')
 })
+
+test('the empty detail prompt fills and centers in the pane beside the list', async () => {
+  // .skh-empty is a child of the row-flex .skh-body. Without flex-grow it only
+  // took its text width and hugged the list border; with content-box sizing
+  // its padding also made it taller than the pane, shifting it below center.
+  const source = await readFile(CLIENT_PATH, 'utf8')
+  const start = source.indexOf('.skh-empty {')
+  assert.ok(start >= 0, 'the empty-state rule exists')
+  const rule = source.slice(start, source.indexOf('}', start))
+  assert.ok(/flex:\s*1\s+1\s+auto/u.test(rule), 'the empty state grows across the remaining pane')
+  assert.ok(/box-sizing:\s*border-box/u.test(rule), 'padding stays inside the pane height')
+  assert.ok(/justify-content:\s*center/u.test(rule), 'content is centered vertically')
+  assert.ok(/align-items:\s*center/u.test(rule), 'content is centered horizontally')
+  assert.ok(/text-align:\s*center/u.test(rule), 'multi-line copy is centered')
+})
