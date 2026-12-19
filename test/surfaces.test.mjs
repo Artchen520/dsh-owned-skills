@@ -363,7 +363,9 @@ test('the skills view renders its empty state without throwing', async () => {
   // JSX path, the label lookup and every className the CSS relies on.
   const elements = flatten(section.component({}))
   const html = elements.map((node) => node.props.className).filter(Boolean)
+    .flatMap((name) => name.split(/\s+/u))
   assert.ok(html.includes('skh-root'), 'the section renders the shared body')
+  assert.ok(html.includes('skh-root-settings'), 'the section uses the always-stacked layout')
 
   // The panel wraps the same body with its own scroll container and title.
   const [panel] = state.slots.main
@@ -476,33 +478,76 @@ test('the last remaining surface cannot be turned off from the form', async () =
   assert.equal(byId['skh-surface-showInSidebar'].disabled, false, 'the other one can be turned on')
 })
 
-test('the two-column layout responds to its own width, not the window', async () => {
-  // The Settings dialog section is ~340px inside a 1200px window. A viewport
-  // media query never fires there, so the fixed list pane squeezed the detail
-  // column to about ten pixels and the title rendered one character per line.
+test('the main panel two-column layout responds to its own width, not the window', async () => {
+  // The sidebar main panel can be narrowed by the surrounding columns. A
+  // viewport media query cannot see that width, so the fixed list pane once
+  // squeezed the detail column to about ten pixels — one character per line.
   const source = await readFile(CLIENT_PATH, 'utf8')
   const start = source.indexOf('const CSS = `')
   const css = source.slice(start, source.indexOf('\n`', start))
 
   assert.ok(!/@media\s*\(\s*width/u.test(css),
-    'a viewport width media query cannot see the Settings section width')
+    'a viewport width media query cannot see the main panel width')
   assert.ok(/container:\s*skh-root\s*\/\s*inline-size/u.test(css),
     'the root must be a size container')
   assert.ok(/@container\s+skh-root/u.test(css),
     'the layout rules must query that container')
+  assert.ok(/@container\s+skh-root[^{]*\{[^@]*\.skh-root-panel\s+\.skh-pane-list/u.test(css),
+    'only the main panel takes part in the adaptive layout')
 })
 
-test('the stacked layout keeps a single scrollbar', async () => {
-  // Stacking list above detail inside the Settings dialog: letting each pane
-  // keep its own overflow would nest two scroll regions in one section.
+test('the main panel stacked layout keeps a single scrollbar', async () => {
+  // Stacking list above detail inside the main panel: letting each pane keep
+  // its own overflow would nest two scroll regions in one section.
   const source = await readFile(CLIENT_PATH, 'utf8')
   const start = source.indexOf('@container skh-root (width < 560px)')
   assert.ok(start >= 0, 'the stacked breakpoint exists')
   const block = source.slice(start, source.indexOf('\n}', start) + 2)
 
-  assert.ok(/\.skh-detail\s*\{[^}]*flex:\s*none/u.test(block), 'the detail keeps its natural height')
-  assert.ok(/\.skh-detail-scroll\s*\{[^}]*overflow:\s*visible/u.test(block),
+  assert.ok(/\.skh-root-panel\s+\.skh-detail\s*\{[^}]*flex:\s*none/u.test(block),
+    'the detail keeps its natural height')
+  assert.ok(/\.skh-root-panel\s+\.skh-detail-scroll\s*\{[^}]*overflow:\s*visible/u.test(block),
     'the detail pane must not trap its own scrollbar')
+})
+
+test('the Settings section always stacks the list above the detail', async () => {
+  // Settings used to inherit the main panel's container queries: above 560px
+  // it flipped to the old two-column mode, while narrower dialogs showed the
+  // stacked layout. Settings is now stacked at every width, unconditionally.
+  const source = await readFile(CLIENT_PATH, 'utf8')
+  const start = source.indexOf('.skh-root-settings .skh-head,')
+  assert.ok(start >= 0, 'the Settings-specific layout rules exist')
+  const firstContainerQuery = source.indexOf('@container skh-root', start)
+  assert.ok(firstContainerQuery > start, 'they live outside the container queries')
+  const block = source.slice(start, firstContainerQuery)
+
+  const rule = (selector) => {
+    const at = block.indexOf(selector)
+    assert.ok(at >= 0, `missing rule: ${selector}`)
+    return block.slice(at, block.indexOf('}', at))
+  }
+
+  const headAndTabs = rule('.skh-root-settings .skh-head,')
+  assert.ok(/\.skh-root-settings\s+\.skh-tabs\s*\{[^}]*padding-inline:\s*16px/u.test(block),
+    'both the heading and tabs use the compact inline padding')
+  assert.ok(/padding-inline:\s*16px/u.test(headAndTabs), 'the heading uses the compact inline padding')
+
+  const body = rule('.skh-root-settings .skh-body {')
+  assert.ok(/flex-direction:\s*column/u.test(body), 'the list sits above the detail')
+  assert.ok(/flex:\s*none/u.test(body), 'the body keeps its natural height')
+
+  const list = rule('.skh-root-settings .skh-pane-list {')
+  assert.ok(/width:\s*auto/u.test(list), 'the list fills the dialog column')
+  assert.ok(/min-width:\s*0/u.test(list), 'the list can shrink to the dialog width')
+  assert.ok(/max-height:\s*268px/u.test(list), 'the list stays bounded')
+  assert.ok(/border-right:\s*0/u.test(list), 'there is no divider between columns')
+  assert.ok(/border-bottom:/u.test(list), 'a horizontal divider separates list and detail')
+
+  const detail = rule('.skh-root-settings .skh-detail {')
+  assert.ok(/flex:\s*none/u.test(detail), 'the detail keeps its natural height')
+  const detailScroll = rule('.skh-root-settings .skh-detail-scroll {')
+  assert.ok(/overflow:\s*visible/u.test(detailScroll), 'the dialog owns the scrollbar')
+  assert.ok(/padding:\s*16px 16px 32px/u.test(detailScroll), 'the detail uses the stacked spacing')
 })
 
 test('both seats mark their root for the container query', async () => {
@@ -511,14 +556,20 @@ test('both seats mark their root for the container query', async () => {
   exports.apply(ctx)
 
   const [section] = state.slots['settings.section']
-  const sectionRoot = flatten(section.component({})).find((node) => node.props.className === 'skh-root')
+  const sectionRoot = flatten(section.component({})).find((node) =>
+    typeof node.props.className === 'string' && node.props.className.split(/\s+/u).includes('skh-root'))
   assert.ok(sectionRoot !== undefined, 'the Settings section carries the container')
+  assert.ok(sectionRoot.props.className.split(/\s+/u).includes('skh-root-settings'),
+    'the Settings section opts into the always-stacked layout')
 
   const [panel] = state.slots.main
   const panelClasses = flatten(panel.component({})).map((node) => node.props.className).filter(Boolean)
-  assert.ok(panelClasses.some((name) => name.includes('skh-root')), 'the panel carries the container too')
-  assert.ok(panelClasses.some((name) => name.includes('skh-root-panel')),
+  const panelNames = panelClasses.flatMap((name) => name.split(/\s+/u))
+  assert.ok(panelNames.includes('skh-root'), 'the panel carries the container too')
+  assert.ok(panelNames.includes('skh-root-panel'),
     'the panel variant fills the main column height')
+  assert.ok(!panelNames.includes('skh-root-settings'),
+    'the main panel keeps the adaptive layout instead of the fixed Settings one')
 })
 
 
