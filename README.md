@@ -1,5 +1,7 @@
 # dsh-owned-skills
 
+[![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
+
 在 DSH 网页版的 **设置 → 技能管理** 或 **左侧栏的「技能管理」** 里，管理 DeepSeek Harness **自己**的技能。两个入口可以在「插件 → dsh-owned-skills」里各自开关，至少保留一个。
 
 技能列表按范围分组（全局 / 各项目）。选中一个技能后，在详情区查看它的路径、大小、文件数、
@@ -223,4 +225,3 @@ npm test        # 托管根逻辑、移动/复制、路由、准入策略
 
 MIT，见 [LICENSE](LICENSE)。设计参考了 tuogusa/dsh-skill-manager，但非 fork，详见 LICENSE 中的归属说明。
 
-[![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
