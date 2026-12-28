@@ -35,7 +35,9 @@ function host() {
     mkdirSync(join(path, '.git'), { recursive: true })
     mkdirSync(join(path, '.dsh', 'skills'), { recursive: true })
     projects[id] = join(path, '.dsh', 'skills')
-    workspaces.push({ id, title, path })
+    // DSH 0.4: a workspace owns an environment and carries no `path`; the main
+    // directory is resolved through the registry's environments table.
+    workspaces.push({ id, title, defaultEnvironmentId: `env-${id}` })
   }
   // The user root lives outside the projects, as it does in a real profile.
   mkdirSync(join(home, 'skills'), { recursive: true })
@@ -47,8 +49,20 @@ function host() {
     effect: (factory) => factory(),
     emit: (name, payload) => { events.push({ name, payload }) },
     get: (name) => {
-      if (name === 'workspaceRegistry') return { list: () => workspaces }
-      if (name === 'connection') return { requestRejection: () => undefined }
+      if (name === 'workspaceRegistry') {
+        return {
+          list: () => workspaces,
+          // DSH 0.4: the registry exposes an environments table; a workspace's
+          // main directory is resolved through its defaultEnvironmentId.
+          environments: {
+            mainDirectory: (environmentId) => {
+              const workspace = workspaces.find((w) => w.defaultEnvironmentId === environmentId)
+              if (workspace === undefined) throw new Error('environment-unknown')
+              return join(root, workspace.title.toLowerCase())
+            },
+          },
+        }
+      }
       return undefined
     },
     webServer: {
@@ -299,6 +313,76 @@ test('the list route reports each root with a title and project root', async () 
     assert.equal(user.projectRoot, null, 'the user root has no project to name')
   } finally {
     h.dispose()
+  }
+})
+
+test('workspaces resolve through environments, never through a path field', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'owned-skills-envs-'))
+  const home = join(root, 'home')
+  try {
+    mkdirSync(join(home, 'skills'), { recursive: true })
+    const legacy = join(root, 'legacy')
+    const orphan = join(root, 'orphan')
+    mkdirSync(join(legacy, '.dsh', 'skills'), { recursive: true })
+    mkdirSync(join(orphan, '.dsh', 'skills'), { recursive: true })
+
+    const workspaces = [
+      // The 0.3 record shape: no environment, only a path. The host must not
+      // read it, or a 0.4 registry that happens to carry a stale field would
+      // resurrect a directory the registry no longer accounts.
+      { id: 'ws-old', title: 'Legacy', path: legacy },
+      // The 0.4 record shape with a resolvable environment.
+      { id: 'ws-ok', title: 'Ok', defaultEnvironmentId: 'env-ok' },
+      // The 0.4 record shape whose environment the registry no longer knows:
+      // startup refuses this state, but a defensive host skips it instead of
+      // crashing the whole listing.
+      { id: 'ws-orphan', title: 'Orphan', defaultEnvironmentId: 'env-gone' },
+    ]
+    const environments = {
+      mainDirectory: (environmentId) => {
+        if (environmentId === 'env-ok') return join(root, 'ok-project')
+        throw new Error('environment-unknown')
+      },
+    }
+
+    const routes = new Map()
+    const ctx = {
+      logger: { warn: () => {} },
+      effect: (factory) => factory(),
+      emit: () => {},
+      get: (name) => {
+        if (name === 'workspaceRegistry') return { list: () => workspaces, environments }
+        return undefined
+      },
+      webServer: { register: ({ path, handler }) => { routes.set(path, { handler }) } },
+    }
+    const previousHome = process.env.DSH_HOME
+    process.env.DSH_HOME = home
+    apply(ctx)
+    if (previousHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previousHome
+
+    mkdirSync(join(root, 'ok-project', '.dsh', 'skills'), { recursive: true })
+
+    const res = { status: 0, payload: null, writeHead(s) { this.status = s } }
+    const done = new Promise((resolve) => {
+      res.end = (text) => { res.payload = JSON.parse(text); resolve() }
+    })
+    const entry = routes.get('/api/owned-skills/list')
+    entry.handler(
+      { method: 'GET', url: '/api/owned-skills/list', headers: {}, socket: { remoteAddress: '127.0.0.1' } },
+      res,
+      ADMITTED_PEER,
+    )
+    await done
+
+    const projects = res.payload.roots.filter((r) => r.scope === 'project')
+    assert.deepEqual(projects.map((r) => r.workspaceId), ['ws-ok'],
+      'legacy path records and unknown environments are skipped, only resolvable ones remain')
+    assert.equal(projects[0].title, 'Ok')
+    assert.equal(projects[0].projectRoot, join(root, 'ok-project'))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
   }
 })
 

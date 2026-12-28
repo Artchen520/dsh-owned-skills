@@ -42,7 +42,7 @@
   ],
   "engines": {
     "node": ">=22",
-    "dsh": "^0.3.0-rc.1"
+    "dsh": "^0.4.0-rc.1"
   },
   "scripts": {
     "check": "node --check lib/index.js && node --check lib/roots.js && node --check lib/config.js && node --check lib/client.js",

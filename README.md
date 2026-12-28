@@ -131,8 +131,8 @@ dsh plugin --profile web add github:Artchen520/dsh-owned-skills
 > `dsh plugin --profile web add dsh-owned-skills@latest` 与
 > `dsh plugin --profile web update dsh-owned-skills`。
 >
-> DSH 0.2.x 装不上最新版（见「DSH 版本要求」）。暂时不能升级 DSH 的可安装最后一个支持
-> 0.2.x 的版本：`dsh plugin --profile web add github:Artchen520/dsh-owned-skills#v2.3.0`。
+> DSH 0.3.x 及更早版本装不上最新版（见「DSH 版本要求」）。暂时不能升级 DSH 的可安装最后
+> 一个支持 0.3.x 的版本：`dsh plugin --profile web add github:Artchen520/dsh-owned-skills#v2.4.5`。
 
 ## 打开方式
 
@@ -177,16 +177,22 @@ npm test        # 托管根逻辑、移动/复制、路由、准入策略
 
 ## DSH 版本要求
 
-`package.json` 声明了 `engines.dsh: ^0.3.0-rc.1`。这不是随手写的最低版本，而是**必须**：
+`package.json` 声明了 `engines.dsh: ^0.4.0-rc.1`。这不是随手写的最低版本，而是**必须**，背后有两次 DSH 的破坏性变更：
 
-DSH 0.3 把 HTTP 路由的准入从「插件自己在 handler 里调
+**0.3：路由准入改为声明式。** HTTP 路由的准入从「插件自己在 handler 里调
 `connection.requestRejection(headers)`」改成了「注册路由时声明 `auth`，由 WebServer 在
 分发前经 `webserver/authorize` 统一判定」。旧方法在 0.3 里已经不存在，继续调用会让**每
 一个请求都返回 403**，界面上就表现为「读取失败: forbidden」，而插件在插件列表里仍显示
 `active`、路由也确实注册成功了——症状和原因隔得很远。
 
-本插件按新写法实现（`auth: 'required'` + 从 handler 的第三个参数取已准入的 Peer），因此
-不能装在 0.2.x 上；`engines.dsh` 保证这种装法在激活阶段就被拒绝，而不是运行时静默失效。
+**0.4：工作区改为拥有环境而非目录。** `workspace` 存储域升到版本 3，`Workspace.path`
+与 `Workspace.status()` 被移除；工作区的主目录改由注册表的 environments 表、按
+`defaultEnvironmentId` 读取。本插件的项目级技能根发现已按新接口实现，读旧字段在 0.4 上
+只会得到空的项目列表。
+
+本插件按两代新写法实现（`auth: 'required'` + 从 handler 的第三个参数取已准入的 Peer；
+`environments.mainDirectory(defaultEnvironmentId)` 取项目根），因此不能装在 0.3 及更早
+版本上；`engines.dsh` 保证这种装法在激活阶段就被拒绝，而不是运行时静默失效。
 
 ## 限制
 
@@ -196,7 +202,7 @@ DSH 0.3 把 HTTP 路由的准入从「插件自己在 handler 里调
 - 移动和复制**不做内容比较**：目标位置有同名技能就拒绝，由用户先删除。本插件不提供覆盖或合并。
 - 同名技能在 DSH 里是「项目覆盖全局」（项目根 rank 100 优先于用户根 400），被遮蔽的那份仍在磁盘上，本插件会把它照常列出来——界面列的是磁盘事实，不是某个项目里的生效视图。
 - 移动/复制**不处理链接型技能**，也不改写 `SKILL.md` 以外任何引用该技能名称的地方。
-- 在 DSH `0.3.0-rc.2` / Windows / Node 26 上实测；`0.2.x` 不兼容（见上节）。
+- 在 DSH `0.4.0-rc.1` / Windows / Node 26 上实测；`0.3.x` 及更早不兼容（见上节）。
 - 技能管理页在操作后自动重新读取列表，不需要手动刷新；`/` 菜单会自动更新（靠
   `plugin-manager/changed` 事件）。
 
@@ -216,3 +222,5 @@ DSH 0.3 把 HTTP 路由的准入从「插件自己在 handler 里调
 ## 许可
 
 MIT，见 [LICENSE](LICENSE)。设计参考了 tuogusa/dsh-skill-manager，但非 fork，详见 LICENSE 中的归属说明。
+
+[![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
