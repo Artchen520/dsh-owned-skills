@@ -9,6 +9,22 @@
 
 暂无。
 
+## [2.5.0] - 2026-12-28
+
+### 变更
+
+- **适配 DSH 0.4：项目级技能根改经工作区环境解析。** DSH 0.4 把 `workspace` 存储域升到
+  版本 3，工作区改为拥有一个环境而非一个目录，`Workspace.path` 被移除；项目根现在按
+  `defaultEnvironmentId` 从注册表的 environments 表读取。环境解析不了的工作区直接跳过，
+  不会让整份列表失败。`engines.dsh` 相应收紧为 `^0.4.0-rc.1`，0.3.x 及更早版本在激活阶段
+  即被拒绝（README 的「DSH 版本要求」同步更新了两次破坏性变更的说明）。
+- **README 添加「powered by dsh」官方徽章。**
+
+### 说明
+
+- 新增回归测试：旧 `path` 形状的工作区与环境不可解析的工作区都被跳过，只有环境可解析的
+  项目根进入列表。全量 142 条测试通过。
+
 ## [2.4.5] - 2026-12-19
 
 ### 变更
@@ -411,7 +427,8 @@ dsh plugin --profile web add dsh-owned-skills
   （改名实现禁用、回收站实现删除），两者在 DSH 插件生态里都是通用做法。
   完整归属说明见 [LICENSE](LICENSE)。
 
-[Unreleased]: https://github.com/Artchen520/dsh-owned-skills/compare/v2.4.5...HEAD
+[Unreleased]: https://github.com/Artchen520/dsh-owned-skills/compare/v2.5.0...HEAD
+[2.5.0]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.5.0
 [2.4.5]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.4.5
 [2.4.4]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.4.4
 [2.4.3]: https://github.com/Artchen520/dsh-owned-skills/releases/tag/v2.4.3
